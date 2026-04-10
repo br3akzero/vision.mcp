@@ -1,94 +1,109 @@
 import Testing
 import Foundation
 import GRDB
+import MCP
 @testable import VisionMCP
 
-private struct MockExtractor: DocumentExtractor {
-    let pages: [ExtractedPage]
-
-    func extract(from url: URL) async throws -> [ExtractedPage] {
-        pages
-    }
-}
-
-@Test("ingest_document rejects missing file_path")
-func ingestDocumentMissingFilePath() async throws {
-    let manager = try makeDB()
-    let tools = IngestTools(db: manager)
+@Test("ingest_pdf rejects missing file_path")
+func ingestPDFMissingFilePath() async throws {
+    let storage = StorageManager()
+    let tools = IngestTools(storage: storage)
 
     let result = try await tools.handle(
-        .init(name: "ingest_document", arguments: [:])
+        .init(name: "ingest_pdf", arguments: [:])
     )
 
     #expect(try #require(result).isError == true)
 }
 
-@Test("ingest_document rejects non-existent file")
-func ingestDocumentFileNotFound() async throws {
-    let manager = try makeDB()
-    let tools = IngestTools(db: manager)
+@Test("ingest_pdf rejects non-existent file")
+func ingestPDFFileNotFound() async throws {
+    let storage = StorageManager()
+    let tools = IngestTools(storage: storage)
 
     let result = try await tools.handle(
-        .init(name: "ingest_document", arguments: ["file_path": .string("/nonexistent/file.pdf")])
+        .init(name: "ingest_pdf", arguments: ["file_path": .string("/nonexistent/file.pdf")])
     )
 
     #expect(try #require(result).isError == true)
 }
 
-@Test("get_document_text returns document data")
-func getDocumentTextSuccess() async throws {
-    let manager = try makeDB()
+@Test("read_db returns document data after create_db and save_db")
+func readDBAfterSave() async throws {
+    let storage = StorageManager()
+    let tools = IngestTools(storage: storage)
 
-    let docId = try await manager.dbQueue.write { db in
-        try Document(
-            id: nil,
-            filePath: "/tmp/test.pdf",
-            fileHash: "hash123",
-            fileName: "test.pdf",
-            documentDate: nil,
-            documentType: "lab_report",
-            tags: nil,
-            language: "en",
-            pageCount: 1,
-            processingStatus: "completed",
-            processingError: nil,
-            rawText: "Sample text content",
-            createdAt: timestamp(),
-            updatedAt: timestamp()
-        ).inserted(db).id!
-    }
+    let createResult = try await tools.handle(
+        .init(name: "create_db", arguments: [:])
+    )
+    #expect(try #require(createResult).isError == false)
 
-    try await manager.dbQueue.write { db in
-        _ = try DocumentChunk(
-            id: nil,
-            documentId: docId,
-            chunkIndex: 0,
-            content: "Chunk content",
-            pageNumber: 1,
-            sectionHeading: nil,
-            tokenCount: 10,
-            createdAt: timestamp()
-        ).inserted(db)
-    }
-
-    let tools = IngestTools(db: manager)
-    let result = try await tools.handle(
-        .init(name: "get_document_text", arguments: ["document_id": .int(Int(docId))])
+    let saveResult = try await tools.handle(
+        .init(name: "save_db", arguments: [
+            "file_path": .string("/tmp/test.pdf"),
+            "file_hash": .string("hash123"),
+            "file_name": .string("test.pdf"),
+            "page_count": .int(1),
+            "raw_text": .string("Sample text content"),
+            "chunks": .string("[{\"chunk_index\":0,\"content\":\"Chunk content\",\"token_count\":10}]"),
+            "pages": .string("[{\"page_number\":1,\"reconciled_text\":\"Sample text\",\"text_source\":\"pdfKit\",\"quality_score\":0.9}]"),
+        ])
     )
 
-    let json = try #require(extractJSON(from: result))
-    #expect(json["file_name"] as? String == "test.pdf")
-    #expect(json["raw_text"] as? String == "Sample text content")
-    #expect(json["processing_status"] as? String == "completed")
+    let saveJSON = try #require(extractJSON(from: saveResult))
+    let docId = try #require(saveJSON["document_id"] as? Int64)
+
+    let readResult = try await tools.handle(
+        .init(name: "read_db", arguments: ["document_id": .int(Int(docId))])
+    )
+
+    let readJSON = try #require(extractJSON(from: readResult))
+    #expect(readJSON["file_name"] as? String == "test.pdf")
+    #expect(readJSON["raw_text"] as? String == "Sample text content")
 }
 
-@Test("get_document_text rejects unknown document")
-func getDocumentTextNotFound() async throws {
-    let manager = try makeDB()
-    let tools = IngestTools(db: manager)
+@Test("read_db rejects unknown document")
+func readDBNotFound() async throws {
+    let storage = StorageManager()
+    let tools = IngestTools(storage: storage)
+
+    let createResult = try await tools.handle(
+        .init(name: "create_db", arguments: [:])
+    )
+    #expect(try #require(createResult).isError == false)
+
+    let readResult = try await tools.handle(
+        .init(name: "read_db", arguments: ["document_id": .int(999)])
+    )
+
+    #expect(try #require(readResult).isError == true)
+}
+
+@Test("save_db fails without create_db")
+func saveDBWithoutCreate() async throws {
+    let storage = StorageManager()
+    let tools = IngestTools(storage: storage)
 
     let result = try await tools.handle(
-        .init(name: "get_document_text", arguments: ["document_id": .int(999)])
+        .init(name: "save_db", arguments: [
+            "file_path": .string("/tmp/test.pdf"),
+            "file_hash": .string("hash123"),
+            "file_name": .string("test.pdf"),
+            "page_count": .int(1),
+            "raw_text": .string("text"),
+        ])
+    )
+
+    #expect(try #require(result).isError == true)
+}
+
+@Test("read_db fails without create_db")
+func readDBWithoutCreate() async throws {
+    let storage = StorageManager()
+    let tools = IngestTools(storage: storage)
+
+    let result = try await tools.handle(
+        .init(name: "read_db", arguments: ["document_id": .int(1)])
     )
 
     #expect(try #require(result).isError == true)

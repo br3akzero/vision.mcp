@@ -1,6 +1,10 @@
-struct IngestResult {
-    let documentId: Int64
-    let pageCount: Int
-    let chunkCount: Int
-    let status: String
+import Foundation
+
+struct IngestResult: Sendable {
+	let fileName: String
+	let pageCount: Int
+	let chunks: [TextChunk]
+	let pages: [ExtractedPage]
+	let rawText: String
+	let fileHash: String
 }

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-VisionMCP is a standalone MCP server that provides on-device Vision Framework access for PDF ingestion. It extracts text from PDFs using PDFKit + Vision OCR, reconciles sources, chunks text, and stores results in a SQLite database via GRDB.
+VisionMCP is a standalone MCP server that provides on-device Vision Framework access for PDF ingestion. It extracts text from PDFs using PDFKit + Vision OCR, reconciles sources, and chunks text. By default it operates in memory-only mode (no database). Persistent storage is opt-in via the `create_db` / `save_db` / `read_db` tools.
 
 ## Build, Run, Test
 
@@ -16,11 +16,10 @@ Use the `/swift-build` skill. It outputs structured logs to `Agents/Builds/`.
 ### Run
 
 ```bash
-swift run VisionMCP --init          # initialize database at ./Data/visionmcp.sqlite
-swift run VisionMCP                 # start MCP server over stdio
+swift run VisionMCP                 # start MCP server over stdio (memory-only)
 ```
 
-The database must be initialized with `--init` before the server can start.
+No `--init` flag is needed. The server starts without a database. Use the `create_db` tool to initialize persistent storage at runtime.
 
 ### Test
 
@@ -42,8 +41,10 @@ Always use `/swift-build` after modifying source. Use `/swift-test` after modify
 
 The server is registered in `opencode.json` at the project root. After building, restart opencode to pick up the server. Tools available to the LLM:
 
-- `ingest_document` -- ingests a PDF by file path, returns document ID + status
-- `get_document_text` -- retrieves raw text and chunks for a document by ID
+- `ingest_pdf` -- ingests a PDF by file path, returns extracted text, chunks, and metadata (no DB required)
+- `create_db` -- creates a persistent SQLite database (optional, for saving documents)
+- `save_db` -- saves an ingested document to the database (requires `create_db` first)
+- `read_db` -- retrieves a saved document by ID (requires `create_db` first)
 
 ## Code Style
 
@@ -78,7 +79,7 @@ import GRDB
 - Types: `UpperCamelCase`
 - Functions/properties: `lowerCamelCase`
 - Database columns: `snake_case` in schema, auto-converted to `camelCase` via `databaseColumnDecodingStrategy`
-- MCP tool names: `snake_case` (e.g., `ingest_document`, `get_document_text`)
+- MCP tool names: `snake_case` (e.g., `ingest_pdf`, `create_db`, `save_db`, `read_db`)
 
 ### Database
 
