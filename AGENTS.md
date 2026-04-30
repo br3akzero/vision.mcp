@@ -1,6 +1,6 @@
 # AGENTS.md
 
-VisionMCP is a standalone MCP server that provides on-device Vision Framework access for PDF ingestion. It extracts text from PDFs using PDFKit + Vision OCR, reconciles sources, and chunks text. By default it operates in memory-only mode (no database). Persistent storage is opt-in via the `create_db` / `save_db` / `read_db` tools.
+VisionMCP is a standalone MCP server that provides on-device Vision Framework access for PDF and image ingestion. It extracts text using PDFKit + Vision OCR, reconciles sources, and chunks text. The server is read-only -- it extracts and returns data with no persistence.
 
 ## Build, Run, Test
 
@@ -16,10 +16,10 @@ Use the `/swift-build` skill. It outputs structured logs to `Agents/Builds/`.
 ### Run
 
 ```bash
-swift run VisionMCP                 # start MCP server over stdio (memory-only)
+swift run VisionMCP                 # start MCP server over stdio
 ```
 
-No `--init` flag is needed. The server starts without a database. Use the `create_db` tool to initialize persistent storage at runtime.
+The server starts immediately with no setup required. It is read-only -- no database, no persistence.
 
 ### Test
 
@@ -41,10 +41,8 @@ Always use `/swift-build` after modifying source. Use `/swift-test` after modify
 
 The server is registered in `opencode.json` at the project root. After building, restart opencode to pick up the server. Tools available to the LLM:
 
-- `ingest_pdf` -- ingests a PDF by file path, returns extracted text, chunks, and metadata (no DB required)
-- `create_db` -- creates a persistent SQLite database (optional, for saving documents)
-- `save_db` -- saves an ingested document to the database (requires `create_db` first)
-- `read_db` -- retrieves a saved document by ID (requires `create_db` first)
+- `ingest_pdf` -- ingests a PDF by file path, returns extracted text, chunks, and metadata
+- `ingest_image` -- ingests an image by file path, returns OCR-extracted text and metadata
 
 ## Code Style
 
@@ -55,7 +53,6 @@ Alphabetical, one per line. System frameworks first, then third-party, then `@te
 ```swift
 import CryptoKit
 import Foundation
-import GRDB
 
 @testable import VisionMCP
 ```
@@ -69,9 +66,8 @@ import GRDB
 
 ### Types
 
-- Structs by default. `final class` only when reference semantics needed (e.g., `DatabaseManager`)
+- Structs by default. `final class` only when reference semantics needed
 - All types `Sendable` -- Swift 6 strict concurrency
-- GRDB models: `Cododable, FetchableRecord, MutablePersistableRecord, Sendable`
 - `public` only on types used cross-module in the Swift package (PDFParser, TextReconciler, TextChunker)
 
 ### Naming
@@ -79,14 +75,7 @@ import GRDB
 - Types: `UpperCamelCase`
 - Functions/properties: `lowerCamelCase`
 - Database columns: `snake_case` in schema, auto-converted to `camelCase` via `databaseColumnDecodingStrategy`
-- MCP tool names: `snake_case` (e.g., `ingest_pdf`, `create_db`, `save_db`, `read_db`)
-
-### Database
-
-- All models use `databaseColumnDecodingStrategy = .convertFromSnakeCase`
-- Primary keys: `Int64?` with `didInsert(_ inserted: InsertionSuccess)` for auto-increment
-- Timestamps: `String` stored as ISO 8601 via `ISO8601DateFormatter()`
-- Migrations in `DatabaseManager+Migration.swift` as `DatabaseMigrator`
+- MCP tool names: `snake_case` (e.g., `ingest_pdf`, `ingest_image`)
 
 ### Error handling
 
@@ -105,7 +94,6 @@ import GRDB
 - Swift Testing framework: `import Testing`, `@Test("description")`, `#expect`
 - Test helpers in `TestHelpers.swift` are module-level free functions (not in a class)
 - Use `MockExtractor` (conforming to `DocumentExtractor`) for service-level tests
-- Use in-memory `DatabaseManager()` via `makeDB()` for all DB tests
 - `CallTool.Result` content uses `.text(text:)` (3-parameter variant) for match in tests
 
 ### MCP tool pattern

@@ -2,16 +2,17 @@ import CryptoKit
 import Foundation
 
 struct IngestService {
-	let extractor: DocumentExtractor
+	let extractor: (any DocumentExtractor)?
 
-	init(extractor: DocumentExtractor = PDFDocumentExtractor()) {
+	init(extractor: any DocumentExtractor = PDFDocumentExtractor()) {
 		self.extractor = extractor
 	}
 
 	func ingest(filePath: String) async throws -> IngestResult {
 		let url = URL(fileURLWithPath: filePath)
 		let fileHash = try computeHash(for: url)
-		let pages = try await extractor.extract(from: url)
+		let resolvedExtractor = extractor ?? DocumentExtractorFactory.makeExtractor(for: url)
+		let pages = try await resolvedExtractor.extract(from: url)
 		let reconciled = pages.map { $0.reconciled }
 		let chunks = chunkPages(reconciled)
 		let rawText = reconciled.map { $0.text }.joined(separator: "\n\n")

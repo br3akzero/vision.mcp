@@ -2,10 +2,9 @@ import MCP
 
 struct ToolRegistry {
 	let server: Server
-	let storage: StorageManager
 
 	func registerAll() async {
-		let ingestTools = IngestTools(storage: storage)
+		let ingestTools = IngestTools()
 
 		await server.withMethodHandler(ListTools.self) { _ in
 			return .init(tools: ingestTools.tools)
