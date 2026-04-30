@@ -5,7 +5,6 @@ import Vision
 
 public enum ImageParserError: Error {
 	case cannotOpenImage
-	case unsupportedFormat
 }
 
 public struct ImageParser {
@@ -23,20 +22,10 @@ public struct ImageParser {
 		let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
 		try handler.perform([request])
 
-		guard let observations = request.results else {
-			return PageExtraction(
-				pageNumber: 1,
-				pdfKitText: "",
-				ocrText: "",
-				ocrConfidence: 0,
-				tables: [],
-				lists: [],
-				paragraphs: [],
-				detectedData: []
-			)
+		guard let observations = request.results, !observations.isEmpty else {
+			return PageExtraction.empty
 		}
 
-		var paragraphs: [String] = []
 		var fullText: [String] = []
 		var totalConfidence: Float = 0
 
@@ -47,28 +36,29 @@ public struct ImageParser {
 		}
 
 		let text = fullText.joined(separator: "\n")
-		let confidence = observations.isEmpty ? Float(0) : totalConfidence / Float(observations.count)
-
-		if !text.isEmpty {
-			paragraphs = fullText
-		}
+		let confidence = totalConfidence / Float(observations.count)
 
 		return PageExtraction(
 			pageNumber: 1,
-			pdfKitText: "",
-			ocrText: text,
-			ocrConfidence: confidence,
+			text: text,
+			confidence: confidence,
 			tables: [],
 			lists: [],
-			paragraphs: paragraphs,
+			paragraphs: fullText,
 			detectedData: []
 		)
 	}
 
 	private func loadCGImage(from url: URL) -> CGImage? {
-		guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-			let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+		if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+			let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+		{
+			return image
+		}
+		guard let data = try? Data(contentsOf: url),
+			let source = CGImageSourceCreateWithData(data as CFData, nil),
+			let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
 		else { return nil }
-		return cgImage
+		return image
 	}
 }

@@ -11,7 +11,7 @@ struct IngestTools {
 			Tool(
 				name: "ingest_pdf",
 				description:
-					"Extracts text from a PDF document using PDFKit and Vision OCR, reconciles sources, and chunks the result. Returns the full extracted text, chunks, and metadata immediately in the response. No database required.",
+					"Extracts text from a PDF document by rendering pages and applying Vision OCR. Returns extracted text, chunks, and metadata immediately. No database required.",
 				inputSchema: schema([
 					"file_path": .object([
 						"type": "string",
@@ -22,7 +22,7 @@ struct IngestTools {
 			Tool(
 				name: "ingest_image",
 				description:
-					"Extracts text from an image file using Vision OCR (VNRecognizeTextRequest). Supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP. Returns the full extracted text and metadata in the response. No database required.",
+					"Extracts text from an image file using Vision OCR (VNRecognizeTextRequest). Supports PNG, JPEG, TIFF, BMP, GIF, HEIC, and WebP. Returns extracted text and metadata immediately. No database required.",
 				inputSchema: schema([
 					"file_path": .object([
 						"type": "string",
@@ -36,9 +36,9 @@ struct IngestTools {
 	func handle(_ params: CallTool.Parameters) async throws -> CallTool.Result? {
 		switch params.name {
 		case "ingest_pdf":
-			return try await ingestFile(params, expectedType: .pdf)
+			return try await ingestPDF(params)
 		case "ingest_image":
-			return try await ingestFile(params, expectedType: .image)
+			return try await ingestImage(params)
 		default:
 			return nil
 		}
@@ -48,75 +48,93 @@ struct IngestTools {
 // MARK: - Tool Handlers
 
 extension IngestTools {
-	fileprivate func ingestFile(_ params: CallTool.Parameters, expectedType: FileType) async throws
-		-> CallTool.Result
-	{
+	private func ingestPDF(_ params: CallTool.Parameters) async throws -> CallTool.Result {
 		guard let args = params.arguments,
 			let filePath = stringArg(args, "file_path")
 		else {
 			return .init(
-				content: [
-					.text(
-						"Missing required parameter: file_path (string)"
-					)
-				],
+				content: [.text(text: "Missing required parameter: file_path (string)", annotations: nil, _meta: nil)],
 				isError: true
 			)
 		}
 
-		let fileURL = URL(fileURLWithPath: filePath)
 		guard FileManager.default.fileExists(atPath: filePath) else {
 			return .init(
-				content: [.text("File not found: \(filePath)")],
+				content: [.text(text: "File not found: \(filePath)", annotations: nil, _meta: nil)],
 				isError: true
 			)
 		}
 
-		let ext = fileURL.pathExtension.lowercased()
-		let typeLabel: String
-		switch expectedType {
-		case .pdf:
-			guard ext == "pdf" else {
-				return .init(
-					content: [.text("File is not a PDF: \(fileURL.lastPathComponent)")],
-					isError: true
-				)
-			}
-			typeLabel = "PDF"
-		case .image:
-			guard supportedImageExtensions.contains(ext) else {
-				let supported = supportedImageExtensions.sorted().joined(separator: ", ")
-				return .init(
-					content: [.text("File is not a supported image format: \(fileURL.lastPathComponent). Supported: \(supported)")],
-					isError: true
-				)
-			}
-			typeLabel = "image"
+		let ext = URL(fileURLWithPath: filePath).pathExtension.lowercased()
+		guard ext == "pdf" else {
+			return .init(
+				content: [.text(text: "File is not a PDF: \(URL(fileURLWithPath: filePath).lastPathComponent)", annotations: nil, _meta: nil)],
+				isError: true
+			)
 		}
 
-		if let attrs = try? FileManager.default.attributesOfItem(atPath: filePath),
-			let size = attrs[FileAttributeKey.size] as? Int64, size > 250 * 1024 * 1024
-		{
+		if let size = fileSize(filePath), size > 250 * 1024 * 1024 {
 			return .init(
-				content: [
-					.text("File too large (\(size / 1024 / 1024) MB). Maximum is 250 MB.")
-				],
+				content: [.text(text: "File too large (\(size / 1024 / 1024) MB). Maximum is 250 MB.", annotations: nil, _meta: nil)],
 				isError: true
 			)
 		}
 
 		let service = IngestService()
-		let result: IngestResult
 		do {
-			result = try await service.ingest(filePath: filePath)
+			let result = try await service.ingestPDF(filePath: filePath)
+			return buildIngestResponse(result: result)
 		} catch {
 			return .init(
-				content: [.text("\(typeLabel) ingestion failed: \(error)")],
+				content: [.text(text: "PDF ingestion failed: \(error)", annotations: nil, _meta: nil)],
+				isError: true
+			)
+		}
+	}
+
+	private func ingestImage(_ params: CallTool.Parameters) async throws -> CallTool.Result {
+		guard let args = params.arguments,
+			let filePath = stringArg(args, "file_path")
+		else {
+			return .init(
+				content: [.text(text: "Missing required parameter: file_path (string)", annotations: nil, _meta: nil)],
 				isError: true
 			)
 		}
 
-		return buildIngestResponse(result: result)
+		guard FileManager.default.fileExists(atPath: filePath) else {
+			return .init(
+				content: [.text(text: "File not found: \(filePath)", annotations: nil, _meta: nil)],
+				isError: true
+			)
+		}
+
+		let ext = URL(fileURLWithPath: filePath).pathExtension.lowercased()
+		guard supportedImageExtensions.contains(ext) else {
+			let supported = supportedImageExtensions.sorted().joined(separator: ", ")
+			return .init(
+				content: [.text(text: "File is not a supported image format. Supported: \(supported)", annotations: nil, _meta: nil)],
+				isError: true
+			)
+		}
+
+		if let size = fileSize(filePath), size > 250 * 1024 * 1024 {
+			return .init(
+				content: [.text(text: "File too large (\(size / 1024 / 1024) MB). Maximum is 250 MB.", annotations: nil, _meta: nil)],
+				isError: true
+			)
+		}
+
+		let service = IngestService()
+		do {
+			let result = try await service.ingestImage(filePath: filePath)
+			return buildIngestResponse(result: result)
+		} catch {
+			return .init(
+				content: [.text(text: "Image ingestion failed: \(error)", annotations: nil, _meta: nil)],
+				isError: true
+			)
+		}
 	}
 }
 
@@ -139,10 +157,9 @@ extension IngestTools {
 
 		let pageData: [[String: Any]] = result.pages.map { page in
 			[
-				"page_number": page.raw.pageNumber,
-				"reconciled_text": page.reconciled.text,
-				"text_source": page.reconciled.textSource.rawValue,
-				"quality_score": page.reconciled.qualityScore,
+				"page_number": page.pageNumber,
+				"text": page.text,
+				"confidence": page.confidence,
 			]
 		}
 
@@ -168,6 +185,10 @@ extension IngestTools {
 		)
 		let json = data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
 
-		return .init(content: [.text(json)], isError: false)
+		return .init(content: [.text(text: json, annotations: nil, _meta: nil)], isError: false)
+	}
+
+	private func fileSize(_ path: String) -> Int64? {
+		(try? FileManager.default.attributesOfItem(atPath: path))?[FileAttributeKey.size] as? Int64
 	}
 }

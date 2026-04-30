@@ -1,6 +1,6 @@
 # AGENTS.md
 
-VisionMCP is a standalone MCP server that provides on-device Vision Framework access for PDF and image ingestion. It extracts text using PDFKit + Vision OCR, reconciles sources, and chunks text. The server is read-only -- it extracts and returns data with no persistence.
+VisionMCP is a standalone MCP server that provides on-device Vision Framework access for PDF and image ingestion. It uses Vision OCR exclusively for text extraction (no PDFKit text extraction). PDFKit is used only to render PDF pages to images for OCR. The server is read-only -- it extracts and returns data with no persistence.
 
 ## Build, Run, Test
 
@@ -28,14 +28,27 @@ Use the `/swift-test` skill. It outputs structured logs to `Agents/Tests/`.
 ```
 /swift-test                    # run all tests
 /swift-test PDFTests           # run a single test suite
-/swift-test reconcilerBothEmpty  # run a single test by name
+/swift-test chunkerOverlap     # run a single test by name
 ```
 
 Tests use Swift Testing (`import Testing`, `@Test`, `#expect`) -- not XCTest.
 
 ### After changes
 
-Always use `/swift-build` after modifying source. Use `/swift-test` after modifying tests or service/database logic.
+Always use `/swift-build` after modifying source. Use `/swift-test` after modifying tests or service logic.
+
+## Architecture
+
+Two independent parsers, each producing `[PageExtraction]`:
+
+- `PDFParser` -- renders PDF pages to CGImages via PDFKit, runs `RecognizeDocumentsRequest` (macOS 26 Vision API) for structured document OCR
+- `ImageParser` -- loads image via `CGImageSource`, runs `VNRecognizeTextRequest` for text OCR
+
+`IngestService` has two methods: `ingestPDF(filePath:)` and `ingestImage(filePath:)`. Each creates the appropriate parser, runs extraction, computes hash, chunks text, returns `IngestResult`.
+
+`IngestTools` routes MCP tool calls directly: `ingest_pdf` -> `IngestService.ingestPDF`, `ingest_image` -> `IngestService.ingestImage`.
+
+No shared protocol, no factory, no reconciliation. Single OCR source per parser.
 
 ## MCP Integration
 
@@ -68,33 +81,31 @@ import Foundation
 
 - Structs by default. `final class` only when reference semantics needed
 - All types `Sendable` -- Swift 6 strict concurrency
-- `public` only on types used cross-module in the Swift package (PDFParser, TextReconciler, TextChunker)
+- `public` only on types used cross-module in the Swift package (PDFParser, ImageParser, TextChunker, PageExtraction)
 
 ### Naming
 
 - Types: `UpperCamelCase`
 - Functions/properties: `lowerCamelCase`
-- Database columns: `snake_case` in schema, auto-converted to `camelCase` via `databaseColumnDecodingStrategy`
 - MCP tool names: `snake_case` (e.g., `ingest_pdf`, `ingest_image`)
 
 ### Error handling
 
 - Tool handlers return `CallTool.Result` with `isError: true` for user-facing errors
 - Service layer throws and callers catch
-- Non-critical failures use `try?` (e.g., status update after ingestion failure)
+- Non-critical failures use `try?`
 
 ### Async
 
-- `DatabaseQueue.read/write` closures use `await` in test context (Sendable)
 - Service methods are `async throws`
 - Tool handlers are `async throws`
+- `PDFDocumentActor` wraps `PDFDocument` for Sendable safety
 
 ### Testing
 
 - Swift Testing framework: `import Testing`, `@Test("description")`, `#expect`
 - Test helpers in `TestHelpers.swift` are module-level free functions (not in a class)
-- Use `MockExtractor` (conforming to `DocumentExtractor`) for service-level tests
-- `CallTool.Result` content uses `.text(text:)` (3-parameter variant) for match in tests
+- `CallTool.Result` content uses `.text(text:annotations:_meta:)` (3-parameter variant)
 
 ### MCP tool pattern
 

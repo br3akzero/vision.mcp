@@ -1,9 +1,16 @@
 import Foundation
 import MCP
 
+let version = "3.0.0"
+
+if CommandLine.arguments.contains("--version") {
+	print("VisionMCP \(version)")
+	exit(0)
+}
+
 let server = Server(
 	name: "VisionMCP",
-	version: "1.0.0",
+	version: version,
 	capabilities: .init(
 		tools: .init(listChanged: true)
 	)

@@ -15,7 +15,7 @@ struct ToolRegistry {
 				return result
 			}
 			return .init(
-				content: [.text("Unknown tool: \(params.name)")],
+				content: [.text(text: "Unknown tool: \(params.name)", annotations: nil, _meta: nil)],
 				isError: true
 			)
 		}
