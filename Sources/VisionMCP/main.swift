@@ -1,8 +1,6 @@
 import Foundation
 import MCP
 
-let storage = StorageManager()
-
 let server = Server(
 	name: "VisionMCP",
 	version: "1.0.0",
@@ -11,7 +9,7 @@ let server = Server(
 	)
 )
 
-let registry = ToolRegistry(server: server, storage: storage)
+let registry = ToolRegistry(server: server)
 await registry.registerAll()
 
 let transport = StdioTransport()
