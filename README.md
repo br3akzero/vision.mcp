@@ -1,5 +1,9 @@
 # VisionMCP
 
+<p align="center">
+  <img src="demo.gif" alt="VisionMCP Demo" width="800" />
+</p>
+
 A standalone [MCP server](https://modelcontextprotocol.io) that provides on-device Vision Framework access for PDF and image text extraction. Uses Apple's Vision OCR exclusively -- no cloud services, no API keys, no data leaves your machine.
 
 Built with Swift 6.3, macOS 26, and the [MCP Swift SDK](https://github.com/modelcontextprotocol/swift-sdk).
